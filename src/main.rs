@@ -18,6 +18,7 @@ fn main() {
     println!("Password Manager");
     println!("1. create a vault");
     println!("2. access a vault");
+    println!("3. delete a vault");
     print!("choice: ");
     io::stdout().flush().unwrap();
 
@@ -31,6 +32,11 @@ fn main() {
         "2" => {
             if let Err(err) = access_vault(&mut vault_store) {
                 println!("failed to access vault: {}", err);
+            }
+        }
+        "3" => {
+            if let Err(err) = delete_vault(&mut vault_store) {
+                println!("failed to delete vault: {}", err);
             }
         }
         _ => println!("invalid option"),
@@ -65,61 +71,81 @@ fn create_vault(store: &mut VaultStore) {
 }
 
 fn access_vault(store: &mut VaultStore) -> io::Result<()> {
-    if store.is_empty() {
-        println!("no vaults available. create one first.");
-        return Ok(());
+    if let Some(chosen_name) = select_and_verify_vault(
+        store,
+        "no vaults available. create one first.",
+        "select vault by number: ",
+    )? {
+        println!("vault \"{}\" unlocked!", chosen_name);
     }
+    Ok(())
+}
 
+fn delete_vault(store: &mut VaultStore) -> io::Result<()> {
+    if let Some(chosen_name) = select_and_verify_vault(
+        store,
+        "no vaults available to delete.",
+        "select vault to delete by number: ",
+    )? {
+        store.remove_vault(&chosen_name)?;
+        println!("vault \"{}\" deleted.", chosen_name);
+    }
+    Ok(())
+}
+
+fn select_and_verify_vault(
+    store: &mut VaultStore,
+    empty_message: &str,
+    selection_prompt: &str,
+) -> io::Result<Option<String>> {
+    if store.is_empty() {
+        println!("{}", empty_message);
+        return Ok(None);
+    }
     let names = store.vault_names();
     println!("Available vaults:");
     for (idx, vault_name) in names.iter().enumerate() {
         println!("{}: {}", idx + 1, vault_name);
     }
+    print!("{}", selection_prompt);
+    io::stdout().flush()?;
 
-    print!("select vault by number: ");
-    io::stdout().flush().unwrap();
     let mut raw_selection = String::new();
     io::stdin().read_line(&mut raw_selection)?;
     let selection = raw_selection.trim();
-
     let index = match selection.parse::<usize>() {
         Ok(idx) if idx >= 1 && idx <= names.len() => idx,
         _ => {
             println!("invalid selection \"{}\"", selection);
-            return Ok(());
+            return Ok(None);
         }
     };
 
     let chosen_name = names[index - 1].clone();
-
     if store.get_vault(&chosen_name).is_none() {
         if let Err(err) = store.load_vault(&chosen_name) {
             println!("failed to load vault \"{}\": {}", chosen_name, err);
-            return Ok(());
+            return Ok(None);
         }
     }
-
     let vault = match store.get_vault(&chosen_name) {
         Some(vault) => vault,
         None => {
             println!("vault \"{}\" could not be accessed", chosen_name);
-            return Ok(());
+            return Ok(None);
         }
     };
 
     print!("master password: ");
-    io::stdout().flush().unwrap();
+    io::stdout().flush()?;
     let mut candidate = String::new();
     io::stdin().read_line(&mut candidate)?;
-    let candidate = candidate.trim();
-
-    if vault.verify_master_password(candidate) {
-        println!("vault \"{}\" unlocked!", chosen_name);
+    if vault.verify_master_password(candidate.trim()) {
+        Ok(Some(chosen_name))
     } else {
         println!("invalid master password for \"{}\"", chosen_name);
+        Ok(None)
     }
-
-    Ok(())
 }
 
 struct VaultStore {
@@ -217,6 +243,25 @@ impl VaultStore {
         ));
         Ok(())
     }
+
+    fn remove_vault(&mut self, name: &str) -> io::Result<()> {
+        let vault = self.vaults.remove(name).ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::NotFound,
+                format!("vault \"{}\" missing", name),
+            )
+        })?;
+
+        let path = Path::new("vaults").join(format!("{}.vault", vault.name));
+        match fs::remove_file(&path) {
+            Ok(()) => Ok(()),
+            Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(()),
+            Err(err) => {
+                self.vaults.insert(name.to_string(), vault);
+                Err(err)
+            }
+        }
+    }
 }
 
 struct Vault {
@@ -270,6 +315,7 @@ impl Vault {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serial_test::serial;
     use std::path::Path;
     use tempfile::tempdir;
 
@@ -292,6 +338,7 @@ mod tests {
     }
 
     #[test]
+    #[serial]
     fn create_vault_flow_persists_file() -> io::Result<()> {
         let (temp_dir, _guard, name, master_password) = persist_sample_vault()?;
 
@@ -307,6 +354,7 @@ mod tests {
     }
 
     #[test]
+    #[serial]
     fn access_vault_flow_verifies_master_password() -> io::Result<()> {
         let (_temp_dir, _guard, name, master_password) = persist_sample_vault()?;
 
@@ -318,6 +366,28 @@ mod tests {
             .expect("vault should be present after load");
         assert!(vault.verify_master_password(&master_password));
         assert!(!vault.verify_master_password("wrong-password"));
+
+        Ok(())
+    }
+
+    #[test]
+    #[serial]
+    fn delete_vault_flow_removes_file_and_entry() -> io::Result<()> {
+        let (temp_dir, _guard, name, _master_password) = persist_sample_vault()?;
+
+        let mut store = VaultStore::new();
+        store.load_all()?;
+        assert!(store.get_vault(&name).is_some());
+
+        store.remove_vault(&name)?;
+
+        assert!(store.get_vault(&name).is_none());
+        assert!(
+            !temp_dir
+                .path()
+                .join(format!("vaults/{name}.vault"))
+                .exists()
+        );
 
         Ok(())
     }

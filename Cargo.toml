@@ -4,8 +4,10 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-tempfile = "3"
 argon2 = "0.5"
 rand = "0.8"
 base64 = "0.22"
+
+[dev-dependencies]
 serial_test = "3"
+tempfile = "3"

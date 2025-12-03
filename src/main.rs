@@ -54,7 +54,13 @@ fn create_vault(store: &mut VaultStore) {
     let name = name.trim().to_string();
     let master_password = master_password.trim().to_string();
 
-    let vault = Vault::new(name.clone(), master_password.clone());
+    let vault = match Vault::new(name.clone(), master_password.clone()) {
+        Ok(vault) => vault,
+        Err(err) => {
+            println!("failed to hash master password for \"{}\": {}", name, err);
+            return;
+        }
+    };
     store.add_vault(vault);
 
     match store.persist_vault(&name) {

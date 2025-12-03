@@ -6,7 +6,6 @@ edition = "2024"
 [dependencies]
 argon2 = "0.5"
 rand = "0.8"
-base64 = "0.22"
 
 [dev-dependencies]
 serial_test = "3"

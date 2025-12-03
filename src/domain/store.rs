@@ -16,7 +16,8 @@ impl VaultStore {
     }
 
     pub fn add_vault(&mut self, vault: Vault) {
-        self.vaults.insert(vault.name().to_string(), vault);
+        let key = vault.name().to_owned();
+        self.vaults.insert(key, vault);
     }
 
     pub fn vault_names(&self) -> Vec<String> {
@@ -40,12 +41,7 @@ impl VaultStore {
         let dir = Path::new("vaults");
         fs::create_dir_all(dir)?;
         let file_path = dir.join(format!("{}.vault", vault.name()));
-        let payload = format!(
-            "{}\n{}\n{}",
-            vault.name(),
-            vault.salt_b64(),
-            vault.master_password_hash_b64()
-        );
+        let payload = format!("{}\n{}", vault.name(), vault.master_password_hash());
         fs::write(file_path, payload)
     }
 
@@ -82,20 +78,12 @@ impl VaultStore {
             .next()
             .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "missing vault name"))?
             .to_string();
-        let salt_b64 = lines
-            .next()
-            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "missing salt"))?
-            .to_string();
-        let master_password_hash_b64 = lines
+        let master_password_hash = lines
             .next()
             .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "missing hash"))?
             .to_string();
 
-        self.add_vault(Vault::from_persisted(
-            name,
-            salt_b64,
-            master_password_hash_b64,
-        ));
+        self.add_vault(Vault::from_persisted(name, master_password_hash));
         Ok(())
     }
 

@@ -28,11 +28,10 @@ fn create_vault_flow_persists_file() -> io::Result<()> {
 
     let stored = fs::read_to_string(temp_dir.path().join(format!("vaults/{name}.vault")))?;
     let lines: Vec<&str> = stored.lines().collect();
-    assert_eq!(lines.len(), 3);
+    assert_eq!(lines.len(), 2);
     assert_eq!(lines[0], name.as_str());
     assert!(!lines[1].is_empty());
-    assert!(!lines[2].is_empty());
-    assert_ne!(lines[2], master_password.as_str());
+    assert_ne!(lines[1], master_password.as_str());
 
     Ok(())
 }
@@ -84,7 +83,9 @@ fn persist_sample_vault() -> io::Result<(tempfile::TempDir, DirGuard, String, St
     let name = "integration".to_string();
     let master_password = "secret".to_string();
 
-    store.add_vault(Vault::new(name.clone(), master_password.clone()));
+    let vault = Vault::new(name.clone(), master_password.clone())
+        .expect("argon2 should hash the sample master password");
+    store.add_vault(vault);
     store.persist_vault(&name)?;
 
     Ok((temp_dir, guard, name, master_password))
